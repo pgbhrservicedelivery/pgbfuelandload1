@@ -545,6 +545,11 @@ function doLogout(){
 window.addEventListener('load',function(){
   // Start from built-in SD, then restore any session edits from localStorage
   D=SD.slice();
+  // Normalise names to consistent UPPER + single-space so grouping key always matches
+  for(var i=0;i<D.length;i++){
+    if(D[i].name)D[i].name=D[i].name.toUpperCase().replace(/\s+/g,' ').trim();
+    if(D[i].company)D[i].company=D[i].company.toUpperCase().replace(/\s+/g,' ').trim();
+  }
   try{
     var saved=localStorage.getItem('fla_data');
     if(saved){var parsed=JSON.parse(saved);if(parsed&&parsed.length){D=parsed;}}
@@ -6237,11 +6242,11 @@ function renderMgr(){
   var sel=document.getElementById('mgr-aff');var cur=sel.value;sel.innerHTML='<option value="">All affiliates</option>';for(var i=0;i<cos.length;i++)sel.innerHTML+='<option value="'+cos[i]+'"'+(cos[i]===cur?' selected':'')+'>'+cos[i]+'</option>';
   var am=getAM(D);
   var filtered=filtM();
-  // Group by emp_id (preferred) or company+name — same logic as Employees tab
+  // Group by company+name — same key as renderEmployees so new records always merge
   var empMap={};var empOrder=[];
   for(var i=0;i<filtered.length;i++){
     var r=filtered[i];
-    var key=r.emp_id?r.emp_id.toUpperCase():r.company+'|||'+r.name;
+    var key=r.company+'|||'+r.name;
     if(!empMap[key]){
       empMap[key]={emp_id:r.emp_id||'',name:r.name,company:r.company,dept:r.dept||'',designation:r.designation||'',
         fleet:0,fuelAlloc:0,loadAlloc:0,smart:0,globe:0,
@@ -6345,8 +6350,8 @@ function selectEmp(id){
   if(!match)return;
   document.getElementById('m-namesrch').value=match.name;
   document.getElementById('m-empid').value=match.id;
-  document.getElementById('m-name').value=match.name.toUpperCase();
-  document.getElementById('m-co').value=match.affiliate.toUpperCase();
+  document.getElementById('m-name').value=match.name.toUpperCase().replace(/\s+/g,' ');
+  document.getElementById('m-co').value=match.affiliate.toUpperCase().replace(/\s+/g,' ');
   document.getElementById('m-dept').value=(match.dept||'').toUpperCase();
   document.getElementById('m-desig').value=(match.position||'');
   document.getElementById('m-dropdown').style.display='none';
@@ -6399,8 +6404,8 @@ function openEdit(idx){
 }
 function saveRec(){
   var empid=document.getElementById('m-empid').value.trim();
-  var nm=document.getElementById('m-name').value.trim().toUpperCase();
-  var co=document.getElementById('m-co').value.trim().toUpperCase();
+  var nm=document.getElementById('m-name').value.trim().toUpperCase().replace(/\s+/g,' ');
+  var co=document.getElementById('m-co').value.trim().toUpperCase().replace(/\s+/g,' ');
   var dept=document.getElementById('m-dept').value.trim();
   var desig=document.getElementById('m-desig').value.trim();
   var typ=document.getElementById('m-type').value;
