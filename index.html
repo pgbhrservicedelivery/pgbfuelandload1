@@ -6,6 +6,25 @@
 <title>Primary — Fuel & Load Allocation</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ─── Firebase (shared cloud sync) ───────────────────
+var firebaseConfig = {
+  apiKey: "AIzaSyD4otveA0ybx8vf_RFKb_98us2OvkDhIzQ",
+  authDomain: "pgbfuelandload.firebaseapp.com",
+  projectId: "pgbfuelandload",
+  storageBucket: "pgbfuelandload.firebasestorage.app",
+  messagingSenderId: "293058708048",
+  appId: "1:293058708048:web:385a1da8c3c13a7e38c755"
+};
+firebase.initializeApp(firebaseConfig);
+var fbDb = firebase.firestore();
+// Allow the app to keep working offline; Firestore SDK handles its own local cache.
+try{ fbDb.enablePersistence({synchronizeTabs:true}); }catch(e){}
+var FB_DATA_DOC = fbDb.collection('flaApp').doc('main');
+var FB_LOG_DOC = fbDb.collection('flaApp').doc('changelog');
+</script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -490,6 +509,21 @@ var sortC='name',sortD=1;
 var editIdx=null,sepIdx=null;
 var logs=(function(){try{var s=localStorage.getItem('fla_changelog');return s?JSON.parse(s):[];}catch(e){return [];}})();
 var PG=20;var LPG=10;var lpg=0;
+var suppressNextDataSnapshot=false, suppressNextLogSnapshot=false;
+function saveDataRemote(arr){
+  try{localStorage.setItem('fla_data',JSON.stringify(arr));}catch(ex){}
+  try{
+    suppressNextDataSnapshot=true;
+    FB_DATA_DOC.set({data:arr,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  }catch(ex){}
+}
+function saveLogsRemote(arr){
+  try{localStorage.setItem('fla_changelog',JSON.stringify(arr));}catch(e){}
+  try{
+    suppressNextLogSnapshot=true;
+    FB_LOG_DOC.set({logs:arr,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  }catch(e){}
+}
 var CL=['#1a3f7a','#155c2a','#c84a0a','#534AB7','#0F6E56','#7A5200','#711913','#3B6D11','#085041','#993C1D','#3C3489','#b08d3a','#2855a0','#2a8c47','#c84a0a'];
 
 function P(n){return '\u20b1'+Math.round(n).toLocaleString('en-PH');}
@@ -554,6 +588,10 @@ window.addEventListener('load',function(){
     var saved=localStorage.getItem('fla_data');
     if(saved){var parsed=JSON.parse(saved);if(parsed&&parsed.length){D=parsed;}}
   }catch(ex){}
+  try{
+    var savedLogs=localStorage.getItem('fla_changelog');
+    if(savedLogs){var parsedLogs=JSON.parse(savedLogs);if(parsedLogs){logs=parsedLogs;}}
+  }catch(ex){}
   document.getElementById('ql-admin').addEventListener('click',function(){quickLogin('HR SD Admin','12345@');});
   document.getElementById('ql-emp').addEventListener('click',function(){quickLogin('Employee','12345');});
   document.getElementById('inp-u').addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('inp-p').focus();});
@@ -562,6 +600,47 @@ window.addEventListener('load',function(){
   setUploadUI('preloaded-data.xlsx');
   renderAll();
   document.getElementById('inp-u').focus();
+
+  // ─── Real-time cloud sync (Firestore) ───────────────────
+  FB_DATA_DOC.get().then(function(doc){
+    if(doc.exists && doc.data() && doc.data().data && doc.data().data.length){
+      D=doc.data().data;
+      try{localStorage.setItem('fla_data',JSON.stringify(D));}catch(ex){}
+      renderAll();
+    }else{
+      // No shared data yet in the cloud: seed it from whatever this device currently has
+      saveDataRemote(D);
+    }
+    FB_DATA_DOC.onSnapshot(function(snap){
+      if(suppressNextDataSnapshot){suppressNextDataSnapshot=false;return;}
+      if(snap.metadata.hasPendingWrites)return; // this is our own write echoing back
+      if(snap.exists && snap.data() && snap.data().data){
+        D=snap.data().data;
+        try{localStorage.setItem('fla_data',JSON.stringify(D));}catch(ex){}
+        renderAll();
+        toast('Dashboard updated from another device');
+      }
+    });
+  }).catch(function(err){console.error('Firestore data fetch failed:',err);});
+
+  FB_LOG_DOC.get().then(function(doc){
+    if(doc.exists && doc.data() && doc.data().logs){
+      logs=doc.data().logs;
+      try{localStorage.setItem('fla_changelog',JSON.stringify(logs));}catch(ex){}
+      renderLog();
+    }else{
+      saveLogsRemote(logs);
+    }
+    FB_LOG_DOC.onSnapshot(function(snap){
+      if(suppressNextLogSnapshot){suppressNextLogSnapshot=false;return;}
+      if(snap.metadata.hasPendingWrites)return;
+      if(snap.exists && snap.data() && snap.data().logs){
+        logs=snap.data().logs;
+        try{localStorage.setItem('fla_changelog',JSON.stringify(logs));}catch(ex){}
+        renderLog();
+      }
+    });
+  }).catch(function(err){console.error('Firestore log fetch failed:',err);});
 });
 
 function toTitle(s){if(!s)return '';return s.toLowerCase().replace(/\b\w/g,function(c){return c.toUpperCase();});}
@@ -5811,8 +5890,8 @@ function saveUpload(){
   var nr = PENDING_DATA.records;
   var fn = PENDING_DATA.filename;
   var pgbMatched = PENDING_DATA.pgbMatched;
-  try{localStorage.setItem('fla_data',JSON.stringify(nr));}catch(ex){}
   D=nr; pg=0; epg=0; mpg=0; aF=''; sF=''; eaF=''; esF=''; maF=''; msF='';
+  saveDataRemote(D);
   PENDING_DATA = null;
   document.getElementById('stage-bar').classList.remove('active');
   document.body.classList.remove('stage-open');
@@ -6430,7 +6509,7 @@ function saveRec(){
     toast('Updated: '+toTitle(nm));
   }
   closeMod('mod-edit');
-  try{localStorage.setItem('fla_data',JSON.stringify(D));}catch(ex){}
+  saveDataRemote(D);
   renderAll();
 }
 function openSep(idx){
@@ -6450,7 +6529,7 @@ function confirmSep(){
   var sub=r.type==='Fuel'?(r.fuel_type||'Fleet card'):(r.load_type||'Load Allocation');
   addLog('sep','Separated <strong>'+toTitle(r.name)+'</strong>'+(r.emp_id?' ['+r.emp_id+']':'')+' ('+r.company+') '+sub+' '+P(r.amount)+' removed.',nowT(),snapshot);
   D.splice(sepIdx,1);
-  try{localStorage.setItem('fla_data',JSON.stringify(D));}catch(ex){}
+  saveDataRemote(D);
   sepIdx=null;
   // Reset manage page if now out of range
   var filtLen=filtM().length;
@@ -6463,9 +6542,9 @@ function confirmSep(){
 function closeMod(id){document.getElementById(id).classList.remove('open');}
 document.getElementById('mod-edit').addEventListener('click',function(e){if(e.target===e.currentTarget)closeMod('mod-edit');});
 document.getElementById('mod-sep').addEventListener('click',function(e){if(e.target===e.currentTarget)closeMod('mod-sep');});
-function addLog(type,txt,t,snapshot){lpg=0;logs.unshift({type:type,txt:txt,t:t,snapshot:snapshot||null});try{localStorage.setItem('fla_changelog',JSON.stringify(logs));}catch(e){}renderLog();}
-function clearLog(){if(!confirm('Clear all change log entries? This cannot be undone.'))return;logs=[];lpg=0;try{localStorage.removeItem('fla_changelog');}catch(e){}renderLog();toast('Change log cleared.');}
-function recoverSep(idx){var l=logs[idx];if(!l||!l.snapshot)return;if(!confirm('Recover this allocation for '+toTitle(l.snapshot.name)+'?'))return;D.push(l.snapshot);try{localStorage.setItem('fla_data',JSON.stringify(D));}catch(ex){}addLog('edit','Recovered <strong>'+toTitle(l.snapshot.name)+'</strong>'+(l.snapshot.emp_id?' ['+l.snapshot.emp_id+']':'')+' ('+l.snapshot.company+') '+l.snapshot.type+' '+P(l.snapshot.amount)+'.',nowT());toast('Recovered: '+toTitle(l.snapshot.name));renderAll();}
+function addLog(type,txt,t,snapshot){lpg=0;logs.unshift({type:type,txt:txt,t:t,snapshot:snapshot||null});saveLogsRemote(logs);renderLog();}
+function clearLog(){if(!confirm('Clear all change log entries? This cannot be undone.'))return;logs=[];lpg=0;try{localStorage.removeItem('fla_changelog');}catch(e){}saveLogsRemote(logs);renderLog();toast('Change log cleared.');}
+function recoverSep(idx){var l=logs[idx];if(!l||!l.snapshot)return;if(!confirm('Recover this allocation for '+toTitle(l.snapshot.name)+'?'))return;D.push(l.snapshot);saveDataRemote(D);addLog('edit','Recovered <strong>'+toTitle(l.snapshot.name)+'</strong>'+(l.snapshot.emp_id?' ['+l.snapshot.emp_id+']':'')+' ('+l.snapshot.company+') '+l.snapshot.type+' '+P(l.snapshot.amount)+'.',nowT());toast('Recovered: '+toTitle(l.snapshot.name));renderAll();}
 function renderLog(){
   var total=logs.length;
   var pages=Math.max(1,Math.ceil(total/LPG));
